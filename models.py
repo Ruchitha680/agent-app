@@ -1,5 +1,7 @@
 import os
 
+import db
+
 PRESETS = {
     "ollama": {
         "base_url": "http://localhost:11434/v1",
@@ -48,8 +50,17 @@ PRESETS = {
 current = os.getenv("MODEL_PRESET", "ollama")
 
 
+def _record(name):
+    return db.get_model(name) or PRESETS.get(name)
+
+
 def names():
-    return list(PRESETS)
+    return sorted({*PRESETS, *(model["name"] for model in db.list_models())})
+
+
+def about(name):
+    record = _record(name)
+    return record["about"] if record else ""
 
 
 def get():
@@ -59,27 +70,38 @@ def get():
 def set_current(name):
     global current
     name = name.strip().lower()
-    if name not in PRESETS:
+    record = _record(name)
+    if not record:
         raise ValueError(f"Unknown model '{name}'. Type models to see the list.")
+    if record.get("enabled") == 0:
+        raise ValueError(f"Model '{name}' is disabled.")
     current = name
 
 
-def config():
-    preset = PRESETS[current]
-    base_url = os.getenv("LLM_BASE_URL") or preset["base_url"]
-    model = os.getenv("LLM_MODEL") or preset["model"]
-    api_key = (
-        os.getenv("LLM_API_KEY")
-        or os.getenv(preset["key_env"])
-        or preset["key_default"]
-    )
+def config(name=None):
+    use_overrides = name is None
+    name = (name or current).strip().lower()
+    record = _record(name)
+    if not record:
+        raise ValueError(f"Unknown model '{name}'. Type models to see the list.")
+    if record.get("enabled") == 0:
+        raise ValueError(f"Model '{name}' is disabled.")
+
+    base_url = record["base_url"]
+    model = record["model"]
+    if use_overrides:
+        base_url = os.getenv("LLM_BASE_URL") or base_url
+        model = os.getenv("LLM_MODEL") or model
+
+    api_key = os.getenv("LLM_API_KEY") if use_overrides else None
+    api_key = api_key or os.getenv(record["key_env"]) or record["key_default"]
     if not api_key:
-        raise RuntimeError(
-            f"No API key for '{current}'. Set {preset['key_env']} first."
-        )
+        raise RuntimeError(f"No API key for '{name}'. Set {record['key_env']} first.")
     return base_url, model, api_key
 
 
-def describe():
-    model = os.getenv("LLM_MODEL") or PRESETS[current]["model"]
-    return f"{current} ({model})"
+def describe(name=None):
+    name = (name or current).strip().lower()
+    record = _record(name)
+    model = record["model"] if record else "unknown"
+    return f"{name} ({model})"
