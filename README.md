@@ -1,9 +1,88 @@
 # Simple Agent
 
 A tiny LLM agent built from scratch with Python's standard library. No frameworks,
-no hidden magic — just the four pieces every agent needs.
+no hidden magic — just the pieces every agent needs. It now runs as a full-stack
+web app with a frontend, a backend API and a PostgreSQL database (with a SQLite
+fallback for quick local development).
 
-## Run it
+## Full-stack web app
+
+Run the backend and open the browser UI:
+
+```bash
+cd ~/Desktop/agent-app
+pip3 install -r requirements.txt
+export DATABASE_URL="postgresql://user:password@localhost:5432/agent_app"
+.venv/bin/python server.py
+```
+
+Then visit http://127.0.0.1:8000. The only third-party package is `psycopg`
+(PostgreSQL driver); the rest is Python standard library, HTML, CSS and plain
+JavaScript. If `DATABASE_URL` is not set, the app falls back to a local SQLite
+file so you can try the UI without running a database server.
+
+| Layer | Files | Responsibility |
+| --- | --- | --- |
+| Frontend | `static/index.html`, `static/style.css`, `static/app.js` | Chat bubbles, conversation list, model dropdown and model manager dialog |
+| Backend | `server.py` | JSON API, static file serving, request validation, one chat lock per conversation |
+| Database | `db.py` → PostgreSQL (`DATABASE_URL`) or SQLite (`AGENT_DB`) | Conversations, full message history (including tool calls) and model presets |
+| Agent core | `models.py`, `llm.py`, `agent.py`, `tools.py` | Model config, HTTP calls to the model, think/act/observe loop, three tools |
+
+Settings: `DATABASE_URL` (PostgreSQL connection string), `AGENT_DB` (SQLite
+fallback, default `agent.db`), `HOST` (default `0.0.0.0`), `PORT` (default
+`8000`) and `LLM_TIMEOUT` (default `120` seconds). `GET /api/health` reports
+which database backend is active.
+
+### Deploy to Render
+
+`render.yaml` is a Render Blueprint that creates a free PostgreSQL instance and
+a free Python web service:
+
+1. Push this repository to GitHub/GitLab.
+2. In Render, choose **New → Blueprint** and point it at the repository.
+3. Set `OPENAI_API_KEY` when prompted (or set `MODEL_PRESET=gemini` and provide
+   `OPENROUTER_API_KEY`). The blueprint already sets `MODEL_PRESET=chatgpt`,
+   `HOST=0.0.0.0`, and injects `DATABASE_URL` from the managed database.
+4. Render runs `pip install -r requirements.txt` and `python server.py`. Open
+   the service URL; `/api/health` should show `"database": "postgresql"`.
+
+Model presets are seeded into PostgreSQL on first start, so the dropdown is
+ready immediately. Free web services sleep when idle, so the first request
+after inactivity may take a few seconds. Never commit API keys: Render keeps
+them as environment variables only.
+
+### How the model is implemented here
+
+Model presets are **database rows**, seeded from `models.PRESETS` on first start.
+The frontend reads them with `GET /api/models`, shows a dropdown, and lets you
+add, edit, enable or disable presets in the *Manage models* dialog. The selected
+model is saved on each conversation, so switching models in the UI does not mix
+histories. Every chat request passes that model name explicitly through
+`server.py → agent.ask(model=...) → llm.chat(model=...) → models.config(name)`,
+so one conversation can use Ollama and another can use ChatGPT.
+
+API keys are still read only from environment variables. The database stores the
+*name* of the key variable (for example `OPENAI_API_KEY`) and a non-secret default,
+never the secret itself. The model list shows `key ready` or `needs <VAR>` so a
+missing key is obvious instead of silently failing.
+
+### API endpoints
+
+| Method | Path | Purpose |
+| --- | --- | --- |
+| `GET` | `/api/health` | backend check |
+| `GET` / `POST` | `/api/models` | list presets / add a preset |
+| `PUT` / `DELETE` | `/api/models/<name>` | edit or toggle / delete a custom preset |
+| `GET` / `POST` | `/api/conversations` | list / create conversations |
+| `GET` / `PUT` / `DELETE` | `/api/conversations/<id>` | read, rename/reswitch model, delete |
+| `POST` | `/api/chat` | send a message and run the agent loop |
+
+Database tables: `models` (preset config), `conversations` (title, chosen model,
+timestamps) and `messages` (role, content, `tool_calls` JSON, `tool_call_id`).
+Message rows are what let the agent remember earlier turns and match each tool
+result to the call that produced it.
+
+### Run the terminal agent instead
 
 Ollama is already installed and running on this machine with `gemma4:e2b-it-qat`,
 so just run:
@@ -92,7 +171,11 @@ If tool call: run the tool, append its result, ask the LLM again
 Repeat until the LLM replies with plain text
 ```
 
-### The five files
+### The five agent-core files
+
+The web app reuses these unchanged in purpose; `models.py`, `llm.py` and
+`agent.py` simply accept an optional model name so the backend can choose a
+model per request.
 
 **1. `models.py` — choosing the model**
 
@@ -186,7 +269,27 @@ Later the `feature/models` branch added `models.py` and wired model switching
 into `llm.py`, `main.py` and this README.
 
 Every branch was merged back into `main`, so you can inspect the history with
-`git log --graph --oneline --all`.
+`git log --graph --oneline --all`. The full-stack layer (`db.py`, `server.py` and
+`static/`) was added afterwards on `main`.
+
+## Tests
+
+```bash
+.venv/bin/python -m unittest discover -s tests -v
+```
+
+Seven tests cover the database layer, per-request model config, the tool loop,
+the HTTP API and chat persistence. They use a temporary SQLite file and a fake
+model client, so no API key or network access is needed. To also run the
+PostgreSQL integration test against a real server:
+
+```bash
+TEST_DATABASE_URL="postgresql://user:password@localhost:5432/agent_app_test" \
+  .venv/bin/python -m unittest discover -s tests -v
+```
+
+That test drops and recreates its three tables in the target database, so use a
+dedicated test database.
 
 ## Things to try
 
@@ -195,6 +298,10 @@ Every branch was merged back into `main`, so you can inspect the history with
 - Ask: "Read main.py" and watch it call `read_file`.
 - Type `clear`, then ask a follow-up question — the agent will have forgotten the past.
 - Type `models`, then `model gemini` — the next answer comes from a different model.
+- In the web app, open *Manage models* and add a preset pointing at any
+  OpenAI-compatible server; it appears in the dropdown immediately.
+- Start a second chat, pick another model, then switch back — each conversation
+  keeps its own model and history in SQLite.
 - Add a fourth tool: write its schema in `TOOLS`, its function in `FUNCTIONS`,
   and nothing else needs to change.
 - Print the `messages` list inside `ask()` to see the full conversation.
