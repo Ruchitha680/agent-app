@@ -20,7 +20,7 @@ def show_models():
     print("Available models:")
     for name in models.names():
         marker = "*" if name == models.get() else " "
-        print(f" {marker} {name:<8} {models.PRESETS[name]['about']}")
+        print(f" {marker} {name:<8} {models.about(name)}")
     print(f"Current: {models.describe()}\n")
 
 
