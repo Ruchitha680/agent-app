@@ -8,9 +8,9 @@ import models
 TIMEOUT = int(os.getenv("LLM_TIMEOUT", "120"))
 
 
-def chat(messages, tools=None):
-    base_url, model, api_key = models.config()
-    payload = {"model": model, "messages": messages}
+def chat(messages, tools=None, model=None):
+    base_url, model_name, api_key = models.config(model)
+    payload = {"model": model_name, "messages": messages}
     if tools:
         payload["tools"] = tools
 
