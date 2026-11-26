@@ -50,6 +50,14 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "list_files",
+            "description": "List the files and folders in the project directory.",
+            "parameters": {"type": "object", "properties": {}},
+        },
+    },
 ]
 
 BINARY_OPERATORS = {
@@ -103,10 +111,23 @@ def read_file(path):
         return f"Error: {exc}"
 
 
+def list_files():
+    try:
+        entries = sorted(
+            entry.name + ("/" if entry.is_dir() else "")
+            for entry in ALLOWED_DIRECTORY.iterdir()
+            if not entry.name.startswith(".") and entry.name != "__pycache__"
+        )
+        return "\n".join(entries) if entries else "(empty directory)"
+    except Exception as exc:
+        return f"Error: {exc}"
+
+
 FUNCTIONS = {
     "calculator": calculator,
     "get_current_time": get_current_time,
     "read_file": read_file,
+    "list_files": list_files,
 }
 
 
