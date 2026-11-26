@@ -10,13 +10,13 @@ SYSTEM_PROMPT = (
 MAX_STEPS = 8
 
 
-def ask(question, history=None):
+def ask(question, history=None, model=None):
     history = history or []
     messages = [{"role": "system", "content": SYSTEM_PROMPT}, *history]
     messages.append({"role": "user", "content": question})
 
     for _ in range(MAX_STEPS):
-        reply = chat(messages, tools=TOOLS)
+        reply = chat(messages, tools=TOOLS, model=model)
         messages.append(reply)
 
         tool_calls = reply.get("tool_calls") or []

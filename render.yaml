@@ -1,0 +1,24 @@
+databases:
+  - name: agent-db
+    databaseName: agent_app
+    user: agent_app
+    plan: free
+
+services:
+  - type: web
+    name: simple-agent
+    runtime: python
+    plan: free
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
+    envVars:
+      - key: DATABASE_URL
+        fromDatabase:
+          name: agent-db
+          property: connectionString
+      - key: MODEL_PRESET
+        value: chatgpt
+      - key: OPENAI_API_KEY
+        sync: false
+      - key: HOST
+        value: 0.0.0.0
