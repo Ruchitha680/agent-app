@@ -26,7 +26,7 @@ file so you can try the UI without running a database server.
 | Frontend | `static/index.html`, `static/style.css`, `static/app.js` | Chat bubbles, conversation list, model dropdown and model manager dialog |
 | Backend | `server.py` | JSON API, static file serving, request validation, one chat lock per conversation |
 | Database | `db.py` → PostgreSQL (`DATABASE_URL`) or SQLite (`AGENT_DB`) | Conversations, full message history (including tool calls) and model presets |
-| Agent core | `models.py`, `llm.py`, `agent.py`, `tools.py` | Model config, HTTP calls to the model, think/act/observe loop, three tools |
+| Agent core | `models.py`, `llm.py`, `agent.py`, `tools.py` | Model config, HTTP calls to the model, think/act/observe loop, four tools |
 
 Settings: `DATABASE_URL` (PostgreSQL connection string), `AGENT_DB` (SQLite
 fallback, default `agent.db`), `HOST` (default `0.0.0.0`), `PORT` (default
@@ -206,8 +206,8 @@ Each tool has two halves:
 - A **Python function** in `FUNCTIONS` that actually does the work.
 
 `run_tool()` looks up the function by name, decodes the model's JSON arguments,
-calls the function, and returns the result as a string. The three tools are
-`calculator`, `get_current_time`, and `read_file`.
+calls the function, and returns the result as a string. The four tools are
+`calculator`, `get_current_time`, `read_file`, and `list_files`.
 
 The calculator uses Python's `ast` module to evaluate arithmetic safely instead
 of `eval()`, and `read_file` checks that the path stays inside the `agent-app`
@@ -216,6 +216,7 @@ folder, which is the allowed directory.
 Improvements in this version:
 - `bool` is no longer treated as a number by the calculator (`True` is rejected).
 - `read_file` truncates very large files (10,000 characters) so the chat does not flood.
+- `list_files` shows project files without hidden folders like `.git` or `__pycache__`.
 - `run_tool` rejects arguments that are not a JSON object with a friendly error.
 
 **4. `agent.py` — the loop (the heart of the agent)**
@@ -278,10 +279,13 @@ Every branch was merged back into `main`, so you can inspect the history with
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Seven tests cover the database layer, per-request model config, the tool loop,
-the HTTP API and chat persistence. They use a temporary SQLite file and a fake
-model client, so no API key or network access is needed. To also run the
-PostgreSQL integration test against a real server:
+Each source file has a matching test file: `test_models.py`, `test_llm.py`,
+`test_tools.py`, `test_agent.py`, `test_db.py`, `test_server.py` and
+`test_main.py` inside `tests/`. `tests/base.py` gives database tests a temporary
+SQLite file, `tests/test_stack.py` checks the whole app and
+`tests/test_edge_cases.py` checks bad input. They use a fake model client, so no
+API key or network access is needed. To also run the PostgreSQL integration test
+against a real server:
 
 ```bash
 TEST_DATABASE_URL="postgresql://user:password@localhost:5432/agent_app_test" \
@@ -296,12 +300,13 @@ dedicated test database.
 - Ask: "What is 45 * (12 + 7)?" and watch it call `calculator`.
 - Ask: "What time is it?" and watch it call `get_current_time`.
 - Ask: "Read main.py" and watch it call `read_file`.
+- Ask: "What files are in this project?" and watch it call `list_files`.
 - Type `clear`, then ask a follow-up question — the agent will have forgotten the past.
 - Type `models`, then `model gemini` — the next answer comes from a different model.
 - In the web app, open *Manage models* and add a preset pointing at any
   OpenAI-compatible server; it appears in the dropdown immediately.
 - Start a second chat, pick another model, then switch back — each conversation
   keeps its own model and history in SQLite.
-- Add a fourth tool: write its schema in `TOOLS`, its function in `FUNCTIONS`,
+- Add a fifth tool: write its schema in `TOOLS`, its function in `FUNCTIONS`,
   and nothing else needs to change.
 - Print the `messages` list inside `ask()` to see the full conversation.
